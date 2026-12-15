@@ -1,26 +1,36 @@
-# TripleSend Keyboard 2.0
+# TripleSend Keyboard 1.1
 
-Android IME with Persian/English layouts and a user-triggered triple-send helper.
+Android input method with a dark Persian/English keyboard and a user-triggered three-send helper.
 
 ## Build
 
-Requires JDK 17, Android SDK 35, Gradle 8.9, Android Gradle Plugin 8.7.3.
+Requires JDK 17, Android SDK 35, Gradle 8.9, and Android Gradle Plugin 8.7.3.
 
 ```bash
 gradle --no-daemon assembleDebug
 ```
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Install and enable
 
-1. Install the APK.
-2. Open TripleSend Keyboard and enable/select the keyboard.
-3. Enable **TripleSend ارسال سه‌باره** under Android Accessibility settings.
-4. In a test chat, type a short message and tap **ارسال ×۳** once.
+1. Install `TripleSend-Keyboard-v1.1.apk`.
+2. Open TripleSend Keyboard and enable it in Android keyboard settings.
+3. Choose TripleSend from the keyboard picker.
+4. Open Android Accessibility settings and enable **TripleSend ارسال سه‌باره**.
+5. In a test chat, type a short message and tap **ارسال ۳ پیام** once.
 
-## Important compatibility note
+## What changed in 1.1
 
-The Accessibility service only clicks a visible, enabled, clickable control whose text or content description is one of: `Send`, `ارسال`, `ارسال پیام`, `فرستادن`, `Send message`, or `ارسال پیامک`. Messaging apps can expose different labels or non-standard UI controls. Therefore compatibility with Telegram, Rubika and Soroush Plus is not guaranteed until tested on the exact app versions/device. If the send control is not identified or text cannot be reinserted, the sequence stops rather than blindly tapping the screen.
+- Redesigned dark keyboard keys and row spacing.
+- Standard Persian key order and English QWERTY layout.
+- Numeric/symbol layout and language toggle.
+- Improved send-button lookup by checking clickable parent controls.
+- Added short retries and clearer stop messages if a send control or text field cannot be found.
+- Increased app version code so it can update an earlier 1.0 installation.
 
-The service starts only from the user's explicit tap on the keyboard button. It does not send messages in the background or to a selected recipient without the user's action.
+## Compatibility and safety
+
+The Accessibility service only starts after the user's explicit tap on **ارسال ۳ پیام**. It looks for a visible, enabled, clickable control with a send-related label (for example `Send`, `ارسال`, or `ارسال پیام`). Messaging apps may expose different labels or custom controls, so compatibility with Telegram, Rubika, and Soroush Plus is not guaranteed until tested on the exact app versions and device.
+
+If the send control is not identified or text cannot be reinserted, the sequence stops. The app does not use a blind screen-coordinate tap. Text is read from the active input field and is not sent to any server by this keyboard.
