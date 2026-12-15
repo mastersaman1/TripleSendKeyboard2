@@ -1,0 +1,44 @@
+name: Extract project source into repository
+
+on:
+  push:
+    paths:
+      - '.github/workflows/extract-project.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Extract ZIP project
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*.zip' -print -quit)"
+          test -n "$ZIP_FILE" || { echo "Project ZIP missing"; exit 1; }
+          mkdir -p extracted
+          unzip -q "$ZIP_FILE" -d extracted
+          PROJECT_DIR="$(find extracted -name settings.gradle -printf '%h\n' -quit)"
+          test -n "$PROJECT_DIR" || { echo "settings.gradle missing"; exit 1; }
+          rm -rf android-project
+          mkdir -p android-project
+          cp -a "$PROJECT_DIR"/. android-project/
+      - name: Commit extracted source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add android-project
+          if git diff --cached --quiet; then
+            echo "No source changes to commit"
+          else
+            git commit -m "Extract Android project source for maintenance"
+            git push
+          fi
