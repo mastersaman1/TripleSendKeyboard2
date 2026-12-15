@@ -1,10 +1,12 @@
 package com.triplesend.keyboard;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,13 +21,16 @@ public class TripleSendAccessibilityService extends AccessibilityService {
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        AccessibilityServiceInfo info = getServiceInfo();
+        if (info != null) {
+            info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                    | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+            setServiceInfo(info);
+        }
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
-
-    @Override public void onInterrupt() {
-        stopSequence(null);
-    }
+    @Override public void onInterrupt() { stopSequence(null); }
 
     @Override public void onDestroy() {
         if (instance == this) instance = null;
@@ -44,54 +49,78 @@ public class TripleSendAccessibilityService extends AccessibilityService {
 
     private void sendOne(final int number, final int retry) {
         if (!busy) return;
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        AccessibilityNodeInfo send = root == null ? null : findSendNode(root);
-        if (root != null) root.recycle();
-
+        AccessibilityNodeInfo send = findSendNode();
         boolean clicked = send != null && send.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         if (send != null) send.recycle();
 
         if (!clicked) {
-            if (retry < 2) {
-                handler.postDelayed(() -> sendOne(number, retry + 1), 180);
-            } else {
-                stopSequence("دکمه ارسال در مرحله " + number + " پیدا نشد؛ عملیات متوقف شد.");
-            }
+            if (retry < 3) handler.postDelayed(() -> sendOne(number, retry + 1), 300);
+            else stopSequence("دکمه ارسال پیدا نشد. داخل گفت‌وگو باش و دکمه ارسال روی صفحه دیده شود.");
             return;
         }
-
         if (number >= 3) {
-            stopSequence("درخواست ارسال سه‌باره انجام شد.");
+            stopSequence("سه بار روی دکمه ارسال کلیک شد.");
             return;
         }
-
         handler.postDelayed(() -> {
             if (!busy) return;
             if (!TripleSendIME.reinsertForAccessibility(activeMessage)) {
-                stopSequence("متن برای پیام بعدی در کادر قرار نگرفت؛ عملیات متوقف شد.");
+                stopSequence("متن برای پیام بعدی در کادر قرار نگرفت. کیبورد را فعال نگه دار.");
                 return;
             }
-            handler.postDelayed(() -> sendOne(number + 1, 0), 240);
-        }, 280);
+            handler.postDelayed(() -> sendOne(number + 1, 0), 500);
+        }, 550);
     }
 
-    private AccessibilityNodeInfo findSendNode(AccessibilityNodeInfo root) {
+    private AccessibilityNodeInfo findSendNode() {
+        List<AccessibilityNodeInfo> roots = new ArrayList<>();
+        AccessibilityNodeInfo active = getRootInActiveWindow();
+        if (active != null) roots.add(active);
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows != null) for (AccessibilityWindowInfo window : windows) {
+                if (window != null && window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                    AccessibilityNodeInfo root = window.getRoot();
+                    if (root != null) roots.add(root);
+                }
+            }
+        } catch (Exception ignored) { }
+
+        AccessibilityNodeInfo found = null;
+        for (int i = 0; i < roots.size(); i++) {
+            AccessibilityNodeInfo root = roots.get(i);
+            if (found == null) found = searchTree(root);
+            root.recycle();
+            if (found != null) {
+                for (int j = i + 1; j < roots.size(); j++) roots.get(j).recycle();
+                break;
+            }
+        }
+        return found;
+    }
+
+    private AccessibilityNodeInfo searchTree(AccessibilityNodeInfo root) {
         List<AccessibilityNodeInfo> nodes = new ArrayList<>();
         collect(root, nodes, 0);
         AccessibilityNodeInfo result = null;
-
         for (AccessibilityNodeInfo node : nodes) {
             String label = ((node.getText() == null ? "" : node.getText().toString()) + " " +
-                    (node.getContentDescription() == null ? "" : node.getContentDescription().toString()))
-                    .toLowerCase(Locale.ROOT).trim();
+                    (node.getContentDescription() == null ? "" : node.getContentDescription().toString()) +
+                    " " + safeViewId(node)).toLowerCase(Locale.ROOT);
             if (isSendLabel(label)) {
                 result = clickableAncestor(node);
                 if (result != null) break;
             }
         }
-
         for (AccessibilityNodeInfo node : nodes) node.recycle();
         return result;
+    }
+
+    private String safeViewId(AccessibilityNodeInfo node) {
+        try {
+            String id = node.getViewIdResourceName();
+            return id == null ? "" : id;
+        } catch (Exception ignored) { return ""; }
     }
 
     private AccessibilityNodeInfo clickableAncestor(AccessibilityNodeInfo node) {
@@ -119,10 +148,13 @@ public class TripleSendAccessibilityService extends AccessibilityService {
     }
 
     private boolean isSendLabel(String label) {
-        if (label.isEmpty()) return false;
-        return label.equals("send") || label.equals("ارسال") || label.equals("ارسال پیام") ||
-               label.equals("فرستادن") || label.equals("send message") || label.equals("ارسال پیامک") ||
-               label.equals("send message button") || label.equals("ارسال پیام به مخاطب");
+        if (label == null || label.trim().isEmpty()) return false;
+        String s = label.toLowerCase(Locale.ROOT);
+        return s.equals("send") || s.equals("ارسال") || s.equals("ارسال پیام") ||
+                s.equals("فرستادن") || s.equals("send message") || s.equals("ارسال پیامک") ||
+                s.equals("send message button") || s.equals("ارسال پیام به مخاطب") ||
+                s.contains("/id/send") || s.endsWith(":id/send") || s.contains("send_button") ||
+                s.contains("ارسال");
     }
 
     private void stopSequence(String message) {
