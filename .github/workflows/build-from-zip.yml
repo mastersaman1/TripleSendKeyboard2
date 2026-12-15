@@ -30,7 +30,10 @@ jobs:
           test -n "$ZIP_FILE" || { echo "No project ZIP found in repository root"; exit 1; }
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
-          SETTINGS="$(find extracted \\( -name settings.gradle -o -name settings.gradle.kts \\) -print -quit)"
+          SETTINGS="$(find extracted -name settings.gradle -print -quit)"
+          if [ -z "$SETTINGS" ]; then
+            SETTINGS="$(find extracted -name settings.gradle.kts -print -quit)"
+          fi
           test -n "$SETTINGS" || { echo "No Gradle project found in ZIP"; exit 1; }
           echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
       - name: Build debug APK
