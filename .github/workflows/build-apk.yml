@@ -1,11 +1,14 @@
-
-name: Build TripleSend APK
+name: Build TripleSend Keyboard
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - main
+    paths:
+      - 'android-project/**'
+      - 'TripleSendKeyboard-v2-project.zip'
+      - '.github/workflows/build-apk.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,7 +16,6 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -29,36 +31,49 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Extract project ZIP
+      - name: Select Android project
+        shell: bash
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: No ZIP file found!"
-            exit 1
+          set -euo pipefail
+          if [ -f android-project/settings.gradle ]; then
+            echo "PROJECT_DIR=android-project" >> "$GITHUB_ENV"
+          else
+            ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*.zip' -print -quit)"
+            test -n "$ZIP_FILE" || { echo "Android project ZIP not found"; exit 1; }
+            mkdir -p extracted
+            unzip -q "$ZIP_FILE" -d extracted
+            SETTINGS="$(find extracted -name settings.gradle -print -quit)"
+            test -n "$SETTINGS" || { echo "settings.gradle not found in ZIP"; exit 1; }
+            echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
           fi
-          echo "Found: $ZIP_FILE"
-          mkdir extracted
-          unzip -q "$ZIP_FILE" -d extracted
 
-      - name: Find Android project
+      - name: Build debug APK
         run: |
-          PROJECT_DIR=$(find extracted -name settings.gradle -o -name settings.gradle.kts | head -n 1)
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "ERROR: Android Gradle project not found!"
-            exit 1
-          fi
-          PROJECT_DIR=$(dirname "$PROJECT_DIR")
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
-          echo "Project: $PROJECT_DIR"
-
-      - name: Build APK
-        run: |
+          set -euo pipefail
           cd "$PROJECT_DIR"
           gradle --no-daemon assembleDebug
+
+      - name: Prepare downloadable files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" dist/TripleSend-debug.apk
+          cd "$PROJECT_DIR"
+          zip -qr "$GITHUB_WORKSPACE/dist/TripleSend-source.zip" . -x '**/build/**' '**/.gradle/**'
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: TripleSend-APK
-          path: extracted/**/app/build/outputs/apk/debug/*.apk
+          path: dist/TripleSend-debug.apk
           if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: TripleSend-Source
+          path: dist/TripleSend-source.zip
+          if-no-files-found: error
+          retention-days: 30
