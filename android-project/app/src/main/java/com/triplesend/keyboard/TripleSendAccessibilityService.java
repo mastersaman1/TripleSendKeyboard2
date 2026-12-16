@@ -17,6 +17,9 @@ public class TripleSendAccessibilityService extends AccessibilityService {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean busy = false;
     private String activeMessage = "";
+    private long intervalMs = 500L;
+    private int maxMessages = 10;
+    private int sentCount = 0;
 
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
@@ -28,48 +31,54 @@ public class TripleSendAccessibilityService extends AccessibilityService {
             setServiceInfo(info);
         }
     }
-
     @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
     @Override public void onInterrupt() { stopSequence(null); }
-
     @Override public void onDestroy() {
         if (instance == this) instance = null;
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
 
-    public static boolean startThreeSend(String message) {
-        TripleSendAccessibilityService service = instance;
-        if (service == null || service.busy || message == null || message.trim().isEmpty()) return false;
-        service.busy = true;
-        service.activeMessage = message;
-        service.sendOne(1, 0);
+    public static boolean startLimitedSend(String message, long delayMs, int limit) {
+        TripleSendAccessibilityService s = instance;
+        if (s == null || s.busy || message == null || message.trim().isEmpty()) return false;
+        s.busy = true;
+        s.activeMessage = message;
+        s.intervalMs = Math.max(500L, delayMs);
+        s.maxMessages = Math.max(1, Math.min(10, limit));
+        s.sentCount = 0;
+        s.sendOne(0);
         return true;
     }
 
-    private void sendOne(final int number, final int retry) {
+    public static void stopFromKeyboard() {
+        TripleSendAccessibilityService s = instance;
+        if (s != null) s.stopSequence("ارسال متوقف شد.");
+    }
+
+    private void sendOne(final int retry) {
         if (!busy) return;
         AccessibilityNodeInfo send = findSendNode();
         boolean clicked = send != null && send.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         if (send != null) send.recycle();
-
         if (!clicked) {
-            if (retry < 3) handler.postDelayed(() -> sendOne(number, retry + 1), 300);
-            else stopSequence("دکمه ارسال پیدا نشد. داخل گفت‌وگو باش و دکمه ارسال روی صفحه دیده شود.");
+            if (retry < 3) handler.postDelayed(() -> sendOne(retry + 1), 300);
+            else stopSequence("دکمه ارسال پیدا نشد؛ ارسال متوقف شد.");
             return;
         }
-        if (number >= 3) {
-            stopSequence("سه بار روی دکمه ارسال کلیک شد.");
+        sentCount++;
+        if (sentCount >= maxMessages) {
+            stopSequence("ارسال تمام شد: " + sentCount + " پیام.");
             return;
         }
         handler.postDelayed(() -> {
             if (!busy) return;
             if (!TripleSendIME.reinsertForAccessibility(activeMessage)) {
-                stopSequence("متن برای پیام بعدی در کادر قرار نگرفت. کیبورد را فعال نگه دار.");
+                stopSequence("متن برای پیام بعدی در کادر قرار نگرفت.");
                 return;
             }
-            handler.postDelayed(() -> sendOne(number + 1, 0), 500);
-        }, 550);
+            handler.postDelayed(() -> sendOne(0), intervalMs);
+        }, intervalMs);
     }
 
     private AccessibilityNodeInfo findSendNode() {
@@ -85,7 +94,6 @@ public class TripleSendAccessibilityService extends AccessibilityService {
                 }
             }
         } catch (Exception ignored) { }
-
         AccessibilityNodeInfo found = null;
         for (int i = 0; i < roots.size(); i++) {
             AccessibilityNodeInfo root = roots.get(i);
@@ -115,14 +123,10 @@ public class TripleSendAccessibilityService extends AccessibilityService {
         for (AccessibilityNodeInfo node : nodes) node.recycle();
         return result;
     }
-
     private String safeViewId(AccessibilityNodeInfo node) {
-        try {
-            String id = node.getViewIdResourceName();
-            return id == null ? "" : id;
-        } catch (Exception ignored) { return ""; }
+        try { String id = node.getViewIdResourceName(); return id == null ? "" : id; }
+        catch (Exception ignored) { return ""; }
     }
-
     private AccessibilityNodeInfo clickableAncestor(AccessibilityNodeInfo node) {
         AccessibilityNodeInfo current = AccessibilityNodeInfo.obtain(node);
         for (int depth = 0; depth < 4 && current != null; depth++) {
@@ -134,19 +138,14 @@ public class TripleSendAccessibilityService extends AccessibilityService {
         if (current != null) current.recycle();
         return null;
     }
-
     private void collect(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out, int depth) {
         if (node == null || depth > 20 || out.size() > 450) return;
         out.add(AccessibilityNodeInfo.obtain(node));
         for (int i = 0; i < node.getChildCount(); i++) {
             AccessibilityNodeInfo child = node.getChild(i);
-            if (child != null) {
-                collect(child, out, depth + 1);
-                child.recycle();
-            }
+            if (child != null) { collect(child, out, depth + 1); child.recycle(); }
         }
     }
-
     private boolean isSendLabel(String label) {
         if (label == null || label.trim().isEmpty()) return false;
         String s = label.toLowerCase(Locale.ROOT);
@@ -156,10 +155,10 @@ public class TripleSendAccessibilityService extends AccessibilityService {
                 s.contains("/id/send") || s.endsWith(":id/send") || s.contains("send_button") ||
                 s.contains("ارسال");
     }
-
     private void stopSequence(String message) {
         busy = false;
         activeMessage = "";
+        sentCount = 0;
         TripleSendIME.finishSendSequence();
         if (message != null) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
