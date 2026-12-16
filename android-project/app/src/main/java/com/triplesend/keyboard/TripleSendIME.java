@@ -1,26 +1,29 @@
 package com.triplesend.keyboard;
 
 import android.inputmethodservice.InputMethodService;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
-import android.view.inputmethod.ExtractedText;
-import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
 public class TripleSendIME extends InputMethodService {
     private static volatile TripleSendIME instance;
-    private boolean persian = true;
-    private boolean numeric = false;
-    private boolean shifted = false;
+    private static final String PREFS = "triplesend_settings";
+    private static final String KEY_TEXT = "saved_message";
+    private static final String KEY_INTERVAL = "interval_ms";
+    private LinearLayout panel;
+    private TextView messagePreview, statusView, speedView;
     private boolean sending = false;
-    private LinearLayout keyboard;
+    private long intervalMs = 500L;
+    private String savedMessage = "";
 
     public static boolean reinsertForAccessibility(String text) {
         TripleSendIME ime = instance;
@@ -35,12 +38,18 @@ public class TripleSendIME extends InputMethodService {
 
     public static void finishSendSequence() {
         TripleSendIME ime = instance;
-        if (ime != null) ime.sending = false;
+        if (ime != null) {
+            ime.sending = false;
+            ime.runOnUiThread(ime::refreshPanel);
+        }
     }
 
     @Override public void onCreate() {
         super.onCreate();
         instance = this;
+        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        savedMessage = p.getString(KEY_TEXT, "");
+        intervalMs = Math.max(500L, p.getLong(KEY_INTERVAL, 500L));
     }
 
     @Override public void onDestroy() {
@@ -49,190 +58,118 @@ public class TripleSendIME extends InputMethodService {
     }
 
     @Override public View onCreateInputView() {
-        keyboard = new LinearLayout(this);
-        keyboard.setOrientation(LinearLayout.VERTICAL);
-        keyboard.setPadding(dp(5), dp(6), dp(5), dp(7));
-        keyboard.setBackgroundColor(Color.rgb(25, 28, 34));
-        buildKeyboard();
-        return keyboard;
+        panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(12), dp(10), dp(12), dp(10));
+        panel.setBackgroundColor(Color.rgb(20, 23, 29));
+        buildPanel();
+        return panel;
     }
 
-    private void buildKeyboard() {
-        keyboard.removeAllViews();
-        addToolbar();
-        if (numeric) {
-            addRow(new String[]{"1","2","3","4","5","6","7","8","9","0"}, dp(48));
-            addRow(new String[]{"@","#","$","%","&","-","+","(",")","/"}, dp(48));
-            addRow(new String[]{"=","*","\"","'",":",";","!","?","⌫"}, dp(48));
-            addBottomRow();
-        } else {
-            String[][] rows = persian
-                ? new String[][]{
-                    {"ض","ص","ث","ق","ف","غ","ع","ه","خ","ح","ج"},
-                    {"ش","س","ی","ب","ل","ا","ت","ن","م","ک","گ"},
-                    {"ظ","ط","ز","ر","ذ","د","پ","و","چ"}
-                  }
-                : new String[][]{
-                    {"q","w","e","r","t","y","u","i","o","p"},
-                    {"a","s","d","f","g","h","j","k","l"},
-                    {"z","x","c","v","b","n","m"}
-                  };
-            addRow(rows[0], dp(48));
-            addRow(rows[1], dp(48));
-            addLetterRow(rows[2]);
-            addBottomRow();
-        }
-        TextView send = key("ارسال ۳ پیام", 16, 0xFF167D59, Color.WHITE, true);
-        send.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        send.setOnClickListener(v -> sendThreeTimes());
-        LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(-1, dp(45));
-        sendParams.setMargins(dp(2), dp(4), dp(2), 0);
-        keyboard.addView(send, sendParams);
+    private void buildPanel() {
+        panel.removeAllViews();
+        TextView heading = new TextView(this);
+        heading.setText("TripleSend  •  حداکثر ۱۰ پیام");
+        heading.setTextColor(Color.WHITE);
+        heading.setTextSize(17);
+        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        heading.setGravity(Gravity.CENTER);
+        panel.addView(heading, new LinearLayout.LayoutParams(-1, dp(36)));
+
+        messagePreview = new TextView(this);
+        messagePreview.setTextColor(0xFFD8DDE5);
+        messagePreview.setTextSize(13);
+        messagePreview.setMaxLines(3);
+        messagePreview.setText(savedMessage.isEmpty() ? "هنوز متنی تنظیم نشده است." : "متن ذخیره‌شده: " + savedMessage);
+        messagePreview.setPadding(dp(8), dp(8), dp(8), dp(8));
+        panel.addView(messagePreview, new LinearLayout.LayoutParams(-1, dp(72)));
+
+        speedView = new TextView(this);
+        speedView.setTextColor(0xFFB8C2D1);
+        speedView.setGravity(Gravity.CENTER);
+        panel.addView(speedView, new LinearLayout.LayoutParams(-1, dp(28)));
+
+        statusView = new TextView(this);
+        statusView.setTextColor(0xFF9BA4B2);
+        statusView.setGravity(Gravity.CENTER);
+        panel.addView(statusView, new LinearLayout.LayoutParams(-1, dp(26)));
+
+        addButton("▶  شروع ارسال", 0xFF167D59, this::startSending);
+        addButton("■  توقف ارسال", 0xFF9B343B, this::stopSending);
+        addButton("✎  تنظیم متن", 0xFF34445C, this::editMessage);
+        addButton("＋  افزایش سرعت", 0xFF3A4658, () -> changeSpeed(-250));
+        addButton("－  کاهش سرعت", 0xFF3A4658, () -> changeSpeed(250));
+        refreshPanel();
     }
 
-    private void addToolbar() {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        String[] items = {"☷", "GIF", "⚙", "▣", "⋯"};
-        for (String item : items) {
-            TextView v = key(item, 14, 0xFF292E37, 0xFFD8DDE5, false);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(32), 1f);
-            p.setMargins(dp(2), 0, dp(2), dp(4));
-            row.addView(v, p);
-            v.setOnClickListener(view -> {
-                if ("⚙".equals(item)) {
-                    Toast.makeText(this, "برای تنظیمات، برنامه TripleSend را باز کن.", Toast.LENGTH_SHORT).show();
-                }
-            });
-        }
-        keyboard.addView(row);
+    private void addButton(String label, int color, Runnable action) {
+        TextView b = new TextView(this);
+        b.setText(label);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(15);
+        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        b.setGravity(Gravity.CENTER);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(dp(10));
+        b.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(43));
+        lp.setMargins(0, dp(4), 0, dp(4));
+        panel.addView(b, lp);
+        b.setOnClickListener(v -> action.run());
     }
 
-    private void addRow(String[] labels, int height) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        for (String label : labels) {
-            TextView v = key(label, label.length() > 1 ? 14 : 18, 0xFF3A404B, Color.WHITE, false);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1f);
-            p.setMargins(dp(2), dp(3), dp(2), dp(3));
-            row.addView(v, p);
-            v.setOnClickListener(view -> onKey(label));
-        }
-        keyboard.addView(row, new LinearLayout.LayoutParams(-1, height));
+    private void editMessage() {
+        EditText input = new EditText(this);
+        input.setText(savedMessage);
+        input.setMinLines(4);
+        input.setMaxLines(10);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        new AlertDialog.Builder(this)
+                .setTitle("متن پیام")
+                .setMessage("متن تا زمانی که خودت تغییرش بدهی ذخیره می‌ماند.")
+                .setView(input)
+                .setNegativeButton("انصراف", null)
+                .setPositiveButton("ذخیره", (d, w) -> {
+                    savedMessage = input.getText().toString();
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_TEXT, savedMessage).apply();
+                    refreshPanel();
+                }).show();
     }
 
-    private void addLetterRow(String[] labels) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        TextView shift = key("⇧", 18, 0xFF4A515E, Color.WHITE, false);
-        LinearLayout.LayoutParams side = new LinearLayout.LayoutParams(0, dp(48), 1.25f);
-        side.setMargins(dp(2), dp(3), dp(2), dp(3));
-        row.addView(shift, side);
-        shift.setOnClickListener(v -> { shifted = !shifted; buildKeyboard(); });
-        for (String label : labels) {
-            TextView v = key(display(label), 18, 0xFF3A404B, Color.WHITE, false);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(48), 1f);
-            p.setMargins(dp(2), dp(3), dp(2), dp(3));
-            row.addView(v, p);
-            v.setOnClickListener(view -> onKey(label));
-        }
-        TextView delete = key("⌫", 18, 0xFF4A515E, Color.WHITE, false);
-        LinearLayout.LayoutParams end = new LinearLayout.LayoutParams(0, dp(48), 1.25f);
-        end.setMargins(dp(2), dp(3), dp(2), dp(3));
-        row.addView(delete, end);
-        delete.setOnClickListener(v -> onKey("⌫"));
-        keyboard.addView(row);
+    private void changeSpeed(long delta) {
+        intervalMs = Math.max(500L, Math.min(60000L, intervalMs + delta));
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putLong(KEY_INTERVAL, intervalMs).apply();
+        refreshPanel();
     }
 
-    private void addBottomRow() {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        addBottomKey(row, numeric ? "ABC" : "?۱۲۳", 1.2f, 0xFF4A515E);
-        addBottomKey(row, "،", .8f, 0xFF3A404B);
-        addBottomKey(row, persian ? "EN" : "فا", 1.05f, 0xFF315C50);
-        addBottomKey(row, "فاصله", 3.2f, 0xFF3A404B);
-        addBottomKey(row, ".", .8f, 0xFF3A404B);
-        addBottomKey(row, "↵", 1.05f, 0xFF4A515E);
-        keyboard.addView(row, new LinearLayout.LayoutParams(-1, dp(48)));
-    }
-
-    private void addBottomKey(LinearLayout row, String label, float weight, int color) {
-        TextView v = key(label, label.length() > 2 ? 13 : 17, color, Color.WHITE, false);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(43), weight);
-        p.setMargins(dp(2), dp(2), dp(2), dp(2));
-        row.addView(v, p);
-        v.setOnClickListener(view -> onKey(label));
-    }
-
-    private TextView key(String text, int size, int background, int foreground, boolean prominent) {
-        TextView v = new TextView(this);
-        v.setText(text);
-        v.setTextColor(foreground);
-        v.setTextSize(size);
-        v.setGravity(Gravity.CENTER);
-        v.setIncludeFontPadding(false);
-        v.setTypeface(Typeface.DEFAULT, prominent ? Typeface.BOLD : Typeface.NORMAL);
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(background);
-        shape.setCornerRadius(dp(prominent ? 11 : 7));
-        v.setBackground(shape);
-        if (Build.VERSION.SDK_INT >= 21) v.setElevation(dp(prominent ? 2 : 1));
-        return v;
-    }
-
-    private String display(String value) {
-        if (persian || !shifted) return value;
-        return value.toUpperCase();
-    }
-
-    private void onKey(String key) {
-        InputConnection ic = getCurrentInputConnection();
-        if (ic == null) return;
-        switch (key) {
-            case "EN": case "فا":
-                persian = !persian; numeric = false; shifted = false; buildKeyboard(); return;
-            case "?۱۲۳": case "ABC":
-                numeric = !numeric; buildKeyboard(); return;
-            case "فاصله": ic.commitText(" ", 1); return;
-            case "،": ic.commitText(persian ? "،" : ",", 1); return;
-            case ".": ic.commitText(".", 1); return;
-            case "⌫": ic.deleteSurroundingText(1, 0); return;
-            case "↵": ic.commitText("\n", 1); return;
-            case "⇧": shifted = !shifted; buildKeyboard(); return;
-            default:
-                String out = key;
-                if (!persian && shifted && key.length() == 1) out = key.toUpperCase();
-                ic.commitText(out, 1);
-                if (shifted && !persian) { shifted = false; buildKeyboard(); }
-        }
-    }
-
-    private void sendThreeTimes() {
+    private void startSending() {
         if (sending) return;
-        InputConnection ic = getCurrentInputConnection();
-        if (ic == null) return;
-        String message = "";
-        try {
-            ExtractedText extracted = ic.getExtractedText(new ExtractedTextRequest(), 0);
-            if (extracted != null && extracted.text != null) message = extracted.text.toString();
-        } catch (Exception ignored) { }
-        if (message.isEmpty()) {
-            CharSequence before = ic.getTextBeforeCursor(2000, 0);
-            message = before == null ? "" : before.toString();
-        }
-        if (message.trim().isEmpty()) {
-            Toast.makeText(this, "اول متن پیام را بنویس.", Toast.LENGTH_SHORT).show();
+        if (savedMessage.trim().isEmpty()) {
+            Toast.makeText(this, "ابتدا متن پیام را تنظیم کن.", Toast.LENGTH_SHORT).show();
+            editMessage();
             return;
         }
         sending = true;
-        if (!TripleSendAccessibilityService.startThreeSend(message)) {
+        refreshPanel();
+        if (!TripleSendAccessibilityService.startLimitedSend(savedMessage, intervalMs, 10)) {
             sending = false;
-            Toast.makeText(this, "دسترسی TripleSend را در تنظیمات Accessibility فعال کن.", Toast.LENGTH_LONG).show();
+            refreshPanel();
+            Toast.makeText(this, "دسترسی TripleSend را فعال کن یا ارسال فعلی را متوقف کن.", Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void stopSending() {
+        TripleSendAccessibilityService.stopFromKeyboard();
+        sending = false;
+        refreshPanel();
+    }
+
+    private void refreshPanel() {
+        if (panel == null) return;
+        if (messagePreview != null) messagePreview.setText(savedMessage.isEmpty() ? "هنوز متنی تنظیم نشده است." : "متن ذخیره‌شده: " + savedMessage);
+        if (speedView != null) speedView.setText("فاصلهٔ ارسال: " + (intervalMs / 1000.0) + " ثانیه  •  حداقل ۰٫۵");
+        if (statusView != null) statusView.setText(sending ? "در حال ارسال؛ حداکثر ۱۰ پیام" : "آمادهٔ ارسال  •  سقف هر نوبت: ۱۰ پیام");
     }
 
     private int dp(int value) {
