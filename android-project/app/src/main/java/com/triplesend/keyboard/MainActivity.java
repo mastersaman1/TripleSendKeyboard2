@@ -26,7 +26,7 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView info = new TextView(this);
-        info.setText("کیبورد فارسی و انگلیسی با ظاهر تیره و چیدمان استاندارد فارسی. برای شروع، کیبورد را فعال و انتخاب کن. سپس دسترسی Accessibility را فعال کن تا دکمه ارسال پیام‌رسان شناسایی شود.\n\nدر صفحه گفتگو متن را بنویس و فقط یک بار «ارسال ۳ پیام» را بزن. برنامه سه بار روی دکمه ارسال قابل‌شناسایی می‌زند و بین ارسال‌ها متن را دوباره در کادر قرار می‌دهد.\n\nنکته: ساختار دکمه ارسال در روبیکا، تلگرام و سروش‌پلاس ممکن است با نسخه‌های مختلف تغییر کند؛ بنابراین عملکرد روی همه نسخه‌ها تضمین‌شده نیست. ابتدا در یک گفتگوی آزمایشی تست کن.");
+        info.setText("نسخهٔ پنل پنج‌دکمه‌ای TripleSend. متن دلخواه را از دکمه «تنظیم متن» ذخیره کن؛ متن تا زمانی که خودت تغییرش ندهی باقی می‌ماند. دکمه شروع حداکثر ۱۰ پیام می‌فرستد و دکمه توقف، ارسال جاری را متوقف می‌کند. فاصلهٔ ارسال از ۰٫۵ ثانیه به بالا قابل تنظیم است. برای عملکرد، کیبورد و دسترسی Accessibility را فعال کن. سازگاری دکمه ارسال به ساختار هر پیام‌رسان بستگی دارد؛ ابتدا در گفتگوی آزمایشی بررسی کن.");
         info.setTextSize(15);
         info.setTextColor(0xFFD8DDE5);
         info.setPadding(0, 24, 0, 24);
@@ -34,10 +34,10 @@ public class MainActivity extends Activity {
 
         addButton(root, "۱. فعال‌کردن کیبورد", () -> startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
         addButton(root, "۲. انتخاب کیبورد", () -> ((InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE)).showInputMethodPicker());
-        addButton(root, "۳. فعال‌کردن دسترسی ارسال سه‌باره", () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        addButton(root, "۳. فعال‌کردن دسترسی Accessibility", () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
 
         TextView note = new TextView(this);
-        note.setText("حریم خصوصی: متن فقط از کادر ورودی فعال خوانده می‌شود و به سرور یا اینترنت ارسال نمی‌شود.");
+        note.setText("حریم خصوصی: متن ذخیره‌شده فقط در حافظهٔ محلی برنامه نگهداری می‌شود و به سرور ارسال نمی‌شود.");
         note.setTextColor(0xFF9BA4B2);
         note.setTextSize(12);
         note.setPadding(0, 22, 0, 0);
