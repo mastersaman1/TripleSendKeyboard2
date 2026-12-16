@@ -47,7 +47,11 @@ public class TripleSendAccessibilityService extends AccessibilityService {
         s.intervalMs = Math.max(500L, delayMs);
         s.maxMessages = Math.max(1, Math.min(10, limit));
         s.sentCount = 0;
-        s.sendOne(0);
+        if (!TripleSendIME.reinsertForAccessibility(message)) {
+            s.stopSequence("متن در کادر پیام قرار نگرفت.");
+            return false;
+        }
+        s.handler.postDelayed(() -> s.sendOne(0), 180L);
         return true;
     }
 
@@ -159,6 +163,7 @@ public class TripleSendAccessibilityService extends AccessibilityService {
         busy = false;
         activeMessage = "";
         sentCount = 0;
+        handler.removeCallbacksAndMessages(null);
         TripleSendIME.finishSendSequence();
         if (message != null) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
