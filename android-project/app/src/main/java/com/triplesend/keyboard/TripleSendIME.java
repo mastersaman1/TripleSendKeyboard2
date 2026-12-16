@@ -1,6 +1,8 @@
 package com.triplesend.keyboard;
 
 import android.inputmethodservice.InputMethodService;
+import android.os.Handler;
+import android.os.Looper;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -40,7 +42,7 @@ public class TripleSendIME extends InputMethodService {
         TripleSendIME ime = instance;
         if (ime != null) {
             ime.sending = false;
-            ime.runOnUiThread(ime::refreshPanel);
+            new Handler(Looper.getMainLooper()).post(ime::refreshPanel);
         }
     }
 
