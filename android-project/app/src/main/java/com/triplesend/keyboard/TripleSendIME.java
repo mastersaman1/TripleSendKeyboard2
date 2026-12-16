@@ -5,6 +5,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
+import android.content.ClipboardManager;
+import android.content.ClipData;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -36,6 +38,15 @@ public class TripleSendIME extends InputMethodService {
         boolean ok = ic.commitText(text, 1);
         ic.endBatchEdit();
         return ok;
+    }
+
+    public static void requestKeyboardVisible() {
+        TripleSendIME ime = instance;
+        if (ime != null) {
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (instance == ime) ime.requestShowSelf(0);
+            }, 250L);
+        }
     }
 
     public static void finishSendSequence() {
@@ -127,16 +138,40 @@ public class TripleSendIME extends InputMethodService {
         input.setMinLines(4);
         input.setMaxLines(10);
         input.setGravity(Gravity.TOP | Gravity.START);
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("متن پیام")
-                .setMessage("متن تا زمانی که خودت تغییرش بدهی ذخیره می‌ماند.")
+                .setMessage("متن تا زمانی که خودت تغییرش بدهی ذخیره می‌ماند. برای وارد کردن متن کپی‌شده، دکمهٔ «چسباندن» را بزن.")
                 .setView(input)
                 .setNegativeButton("انصراف", null)
+                .setNeutralButton("چسباندن", null)
                 .setPositiveButton("ذخیره", (d, w) -> {
                     savedMessage = input.getText().toString();
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_TEXT, savedMessage).apply();
                     refreshPanel();
-                }).show();
+                }).create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            try {
+                ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (clipboard != null && clipboard.hasPrimaryClip()) {
+                    ClipData clip = clipboard.getPrimaryClip();
+                    if (clip != null && clip.getItemCount() > 0) {
+                        CharSequence pasted = clip.getItemAt(0).coerceToText(this);
+                        if (pasted != null) {
+                            input.setText(pasted);
+                            input.setSelection(input.length());
+                        }
+                    } else {
+                        Toast.makeText(this, "متنی در کلیپ‌بورد نیست.", Toast.LENGTH_SHORT).show();
+                    }
+                } else {
+                    Toast.makeText(this, "متنی در کلیپ‌بورد نیست.", Toast.LENGTH_SHORT).show();
+                }
+            } catch (Exception e) {
+                Toast.makeText(this, "خواندن کلیپ‌بورد انجام نشد.", Toast.LENGTH_SHORT).show();
+            }
+        }));
+        dialog.getWindow();
+        dialog.show();
     }
 
     private void changeSpeed(long delta) {
