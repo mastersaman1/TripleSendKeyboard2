@@ -71,6 +71,8 @@ public class TripleSendAccessibilityService extends AccessibilityService {
             return;
         }
         sentCount++;
+        // Restore the IME if the messenger hides it after the send action.
+        TripleSendIME.requestKeyboardVisible();
         if (sentCount >= maxMessages) {
             stopSequence("ارسال تمام شد: " + sentCount + " پیام.");
             return;
